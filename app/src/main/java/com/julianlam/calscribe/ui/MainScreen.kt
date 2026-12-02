@@ -154,5 +154,7 @@ fun MainScreen(vm: MainViewModel, onSettings: () -> Unit) {
 	}
 }
 
-private val DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.ROOT)
-private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.ROOT)
+// Locale.ENGLISH (not ROOT): the CLDR root locale has no language and its
+// month names are literally "M01"-"M12".
+private val DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.ENGLISH)
+private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
