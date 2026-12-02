@@ -7,7 +7,7 @@ time, and optional location — then pushes the event to a Fastmail calendar ove
 CalDAV.
 
 > [!CAUTION]
-> This is a single-user development app: credentials are stored in plaintext SharedPreferences, and a dev/debug signing key is used. It is not hardened for distribution.
+> This is a single-user development app: credentials are stored in plaintext SharedPreferences, and a dev/debug signing key is used. It is not hardened for distribution. Cloud backup is disabled (`android:allowBackup="false"`) so the plaintext credentials never reach Google Drive.
 
 ## How it works
 
@@ -26,6 +26,11 @@ Parsing rules:
 - No time given → all-day event.
 - A time range (`4 to 6 pm`) sets an explicit end time; overnight ranges
   (`10pm to 2am`) roll to the next day. Otherwise the event defaults to 1 hour.
+- Timed events are stored as *floating* local time (no `TZID`), per RFC 5545.
+  The LLM prompt pins the device time zone so "2pm" resolves correctly at parse
+  time, but if the device's time zone changes later, the event displays at the
+  shifted wall-clock time. Fine for a single-user app; use UTC + `TZID` if it
+  ever matters.
 
 ## Setup
 
@@ -62,13 +67,22 @@ the event lands in the chosen Fastmail calendar.
 
 | File | Responsibility |
 | --- | --- |
-| `MainActivity.kt` | Compose UI: main screen, settings screen, preview dialog |
+| `MainActivity.kt` | Activity; switches between main and settings screens |
 | `MainViewModel.kt` | UI state + orchestration (parse → preview → push) |
-| `OpenRouterClient.kt` | OpenRouter chat call, prompt, JSON → `ParsedEvent` |
-| `CalDavClient.kt` | Fastmail CalDAV: list calendars, create event |
-| `Ics.kt` | RFC 5545 ICS generation (all-day, timed, folding) |
-| `ParsedEvent.kt` | Parsed event model |
-| `SettingsStore.kt` | SharedPreferences-backed settings as a `StateFlow` |
+| `ui/MainScreen.kt` | Main screen + preview dialog |
+| `ui/SettingsScreen.kt` | Settings screen (keys, credentials, calendar picker) |
+| `ui/components.kt` | Shared composables (`PasswordField`, `CalendarPicker`) |
+| `network/HttpClient.kt` | Single shared `OkHttpClient` (30s connect / 60s read) |
+| `network/OpenRouterClient.kt` | OpenRouter chat call, prompt, JSON → `ParsedEvent` |
+| `network/CalDavClient.kt` | Fastmail CalDAV: list calendars, create event |
+| `network/PropfindParser.kt` | PROPFIND response → `CalDavCalendar` list (pure, unit-tested) |
+| `data/Ics.kt` | RFC 5545 ICS generation (all-day, timed, folding) |
+| `data/ParsedEvent.kt` | Parsed event model |
+| `data/SettingsStore.kt` | SharedPreferences-backed settings as a `StateFlow` |
+
+Unit tests live in `app/src/test/` and cover the pure logic: ICS building and
+line folding (`IcsTest`), PROPFIND parsing (`PropfindParserTest`), and model
+response parsing (`OpenRouterClientTest`). Run with `./gradlew test`.
 
 ### CalDAV notes
 

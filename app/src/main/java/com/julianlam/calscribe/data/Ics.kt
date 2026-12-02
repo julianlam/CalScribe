@@ -1,4 +1,4 @@
-package com.julianlam.calscribe
+package com.julianlam.calscribe.data
 
 import java.time.ZoneOffset
 import java.time.ZonedDateTime

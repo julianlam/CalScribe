@@ -3,11 +3,18 @@ package com.julianlam.calscribe
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import com.julianlam.calscribe.data.ParsedEvent
+import com.julianlam.calscribe.data.SettingsStore
+import com.julianlam.calscribe.network.CalDavCalendar
+import com.julianlam.calscribe.network.CalDavClient
+import com.julianlam.calscribe.network.CalDavException
+import com.julianlam.calscribe.network.OpenRouterClient
 
 data class UiState(
 	val eventText: String = "",
@@ -40,6 +47,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 			try {
 				val event = OpenRouterClient.parse(s.openRouterKey, text)
 				_ui.update { it.copy(parsing = false, preview = event) }
+			} catch (e: CancellationException) {
+				throw e
 			} catch (e: Exception) {
 				_ui.update { it.copy(parsing = false, error = e.message ?: "Parse failed") }
 			}
@@ -71,6 +80,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 						message = "Added “${event.title}” to your calendar",
 					)
 				}
+			} catch (e: CancellationException) {
+				throw e
 			} catch (e: Exception) {
 				_ui.update { it.copy(pushing = false, error = e.message ?: "CalDAV failed") }
 			}
@@ -83,12 +94,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 		openRouterKey: String,
 		fastmailEmail: String,
 		fastmailPassword: String,
-	) = store.update {
-		it.copy(
-			openRouterKey = openRouterKey.trim(),
-			fastmailEmail = fastmailEmail.trim(),
-			fastmailPassword = fastmailPassword.trim(),
-		)
+	) {
+		val old = store.settings.value
+		store.update {
+			it.copy(
+				openRouterKey = openRouterKey.trim(),
+				fastmailEmail = fastmailEmail.trim(),
+				fastmailPassword = fastmailPassword.trim(),
+				// A calendar href belongs to the account it was listed from;
+				// a changed email would PUT with new credentials against the
+				// old account's calendar and get a confusing 403/404.
+				calendarHref = if (fastmailEmail.trim() == old.fastmailEmail) {
+					it.calendarHref
+				} else {
+					""
+				},
+			)
+		}
 	}
 
 	fun selectCalendar(href: String) = store.update { it.copy(calendarHref = href) }

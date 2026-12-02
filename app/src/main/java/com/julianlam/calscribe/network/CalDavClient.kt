@@ -1,18 +1,16 @@
-package com.julianlam.calscribe
+package com.julianlam.calscribe.network
 
-import java.net.URI
 import java.util.Base64
+import java.util.Locale
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-
-data class CalDavCalendar(val href: String, val displayName: String, val writable: Boolean)
+import com.julianlam.calscribe.data.Ics
+import com.julianlam.calscribe.data.ParsedEvent
 
 class CalDavException(message: String) : Exception(message)
 
@@ -33,17 +31,8 @@ class CalDavClient(
 
 	companion object {
 		const val BASE = "https://caldav.fastmail.com"
-		val HREF = Pattern.compile("<\\w+:href[^>]*>(.*?)</\\w+:href>", Pattern.DOTALL)
-		// Fastmail (Cyrus) returns "displayname" without a hyphen
-		val DISPLAY_NAME = Pattern.compile("<\\w+:display-?name[^>]*>(.*?)</\\w+:display-?name>", Pattern.DOTALL)
-		val RESPONSE_BLOCK = Pattern.compile("</D:response>")
 		val REASON = Pattern.compile("<\\w+:human-readable[^>]*>(.*?)</\\w+:human-readable>", Pattern.DOTALL)
 	}
-
-	private val client = OkHttpClient.Builder()
-		.connectTimeout(30, TimeUnit.SECONDS)
-		.readTimeout(60, TimeUnit.SECONDS)
-		.build()
 
 	private val auth = "Basic " +
 		Base64.getEncoder().encodeToString("$email:$password".toByteArray())
@@ -71,27 +60,13 @@ class CalDavClient(
 			extraHeaders = mapOf("Depth" to "1", "Content-Type" to "application/xml"),
 			expect = intArrayOf(207),
 		)
-		RESPONSE_BLOCK.split(xml)
-			.mapNotNull { block ->
-				val href = HREF.matcher(block).run { if (find()) group(1) else null }
-					?: return@mapNotNull null
-				if (!block.contains("calendar")) return@mapNotNull null
-				// Skip iMIP scheduling mailboxes; only real calendar collections
-				// are useful for adding events.
-				if (href.endsWith("Inbox/") || href.endsWith("Outbox/")) return@mapNotNull null
-				val name = DISPLAY_NAME.matcher(block).run { if (find()) unescape(group(1)) else null }
-					?: href.trimEnd('/').substringAfterLast('/')
-				// write-content (or DAV:all) in current-user-privilege-set means
-				// the account can add events to this calendar.
-				val writable = block.contains("write-content") || block.contains(">all<")
-				CalDavCalendar(resolve(href), name, writable)
-			}
-			.sortedBy { it.displayName.lowercase() }
+		PropfindParser.parse(xml, principalUrl())
+			.sortedBy { it.displayName.lowercase(Locale.ROOT) }
 	}
 
 	/** Creates an event in the given calendar. Returns the new resource URL. */
 	suspend fun createEvent(calendarHref: String, event: ParsedEvent): String = io {
-		val eventUrl = resolve(calendarHref).trimEnd('/') +
+		val eventUrl = PropfindParser.resolve(calendarHref, principalUrl()).trimEnd('/') +
 			"/event-" + UUID.randomUUID() + ".ics"
 		http(
 			"PUT", eventUrl, Ics.build(event).toRequestBody(icsMedia),
@@ -107,6 +82,9 @@ class CalDavClient(
 	 *
 	 * Follows redirects manually: OkHttp drops the Authorization header when
 	 * a redirect crosses hosts, which would turn a 302 into an unauth 403.
+	 * The manual loop mirrors that drop: if the Location points at a
+	 * different host, the auth header is removed for that hop so the
+	 * basic-auth credentials are never leaked to an unrelated server.
 	 */
 	private fun http(
 		method: String,
@@ -115,20 +93,23 @@ class CalDavClient(
 		extraHeaders: Map<String, String> = emptyMap(),
 		expect: IntArray,
 	): String {
-		val request = Request.Builder()
+		var request = Request.Builder()
 			.url(url)
 			.method(method, body)
 			.header("Authorization", auth)
 			.apply { extraHeaders.forEach { (k, v) -> header(k, v) } }
 			.build()
-		var resp = client.newCall(request).execute()
+		var resp = HttpClient.client.newCall(request).execute()
 		var hops = 0
 		while (resp.code in 301..303 && hops < 3) {
 			val loc = resp.header("Location") ?: break
+			val next = request.url.resolve(loc)!!
 			resp.close()
-			resp = client.newCall(
-				request.newBuilder().url(request.url.resolve(loc)!!).build()
-			).execute()
+			request = request.newBuilder()
+				.url(next)
+				.apply { if (next.host != request.url.host) removeHeader("Authorization") }
+				.build()
+			resp = HttpClient.client.newCall(request).execute()
 			hops++
 		}
 		try {
@@ -164,18 +145,6 @@ class CalDavClient(
 			parts.joinToString(" ")
 		}.trim()
 		.ifEmpty { body.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim() }
-
-	/**
-	 * Resolves a DAV:href per RFC 5323 §10.2: relative hrefs are resolved
-	 * against the *request URI* (the principal), not the site root. Cyrus
-	 * returns bare names like "Personal" - gluing those to the host yields
-	 * "Mailbox does not exist" on PUT.
-	 */
-	private fun resolve(href: String): String =
-		runCatching { URI(href) }
-			.map { if (it.isAbsolute) it else URI(principalUrl()).resolve(it) }
-			.getOrDefault(URI(principalUrl()).resolve(href))
-			.toString()
 
 	/** Cyrus wraps text values in CDATA; the raw wrapper would leak into the UI. */
 	private fun unescape(s: String): String {

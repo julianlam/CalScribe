@@ -1,4 +1,4 @@
-package com.julianlam.calscribe
+package com.julianlam.calscribe.data
 
 import android.content.Context
 import android.content.SharedPreferences

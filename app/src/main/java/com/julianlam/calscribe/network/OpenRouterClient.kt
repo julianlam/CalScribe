@@ -1,19 +1,19 @@
-package com.julianlam.calscribe
+package com.julianlam.calscribe.network
 
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 import java.time.format.TextStyle
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import com.julianlam.calscribe.data.ParsedEvent
 
 class CalScribeException(message: String) : Exception(message)
 
@@ -28,7 +28,6 @@ object OpenRouterClient {
 	private const val URL = "https://openrouter.ai/api/v1/chat/completions"
 
 	private val json = "application/json".toMediaType()
-	private val client = OkHttpClient()
 
 	suspend fun parse(apiKey: String, text: String): ParsedEvent =
 		withContext(Dispatchers.IO) {
@@ -42,7 +41,7 @@ object OpenRouterClient {
 				.header("Content-Type", "application/json")
 				.build()
 
-			client.newCall(request).execute().use { response ->
+			HttpClient.client.newCall(request).execute().use { response ->
 				val payload = response.body?.string().orEmpty()
 				if (!response.isSuccessful) {
 					throw CalScribeException("OpenRouter ${response.code}: ${snippet(payload)}")
@@ -56,11 +55,52 @@ object OpenRouterClient {
 			}
 		}
 
+	/**
+	 * Converts the model's raw response into a [ParsedEvent]. Internal (not
+	 * private) so the pure logic can be unit-tested without a network call.
+	 */
+	internal fun toEvent(content: String): ParsedEvent {
+		val start = content.indexOf('{')
+		val end = content.lastIndexOf('}')
+		if (start < 0 || end <= start) {
+			throw CalScribeException("Model returned no JSON: ${snippet(content)}")
+		}
+		val o = JSONObject(content.substring(start, end + 1))
+		val title = o.optString("title").trim()
+		if (title.isEmpty()) throw CalScribeException("That doesn't look like a calendar event")
+		val date = try {
+			LocalDate.parse(o.getString("date"))
+		} catch (e: Exception) {
+			throw CalScribeException("Model returned a bad date: ${o.optString("date")}")
+		}
+		val time = parseTime(o, "time")
+		val endTime = parseTime(o, "endTime")
+		val location = optNullableString(o, "location")
+		return ParsedEvent(title, date, time, location, endTime)
+	}
+
+	private fun parseTime(o: JSONObject, key: String): LocalTime? {
+		val raw = optNullableString(o, key) ?: return null
+		return try {
+			LocalTime.parse(raw)
+		} catch (e: Exception) {
+			throw CalScribeException("Model returned a bad $key: $raw")
+		}
+	}
+
+	/**
+	 * Reads an optional string field, treating blank values and the literal
+	 * string "null" (which the model occasionally emits) as absent.
+	 */
+	private fun optNullableString(o: JSONObject, key: String): String? =
+		o.optString(key).trim().takeIf { it.isNotBlank() && it.lowercase(Locale.ROOT) != "null" }
+
 	private fun systemPrompt(): String {
 		val now = ZonedDateTime.now()
 		val date = now.toLocalDate().toString()
-		val weekday = now.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault())
-		val time = now.toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm"))
+		// Pin the weekday to English so the prompt is stable across device locales.
+		val weekday = now.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+		val time = now.toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT))
 		val zone = now.zone.id
 		return (
 			"You convert free-form event descriptions into calendar events. " +
@@ -85,38 +125,6 @@ object OpenRouterClient {
 			.put("model", MODEL)
 			.put("messages", messages)
 			.toString()
-	}
-
-	private fun toEvent(content: String): ParsedEvent {
-		val start = content.indexOf('{')
-		val end = content.lastIndexOf('}')
-		if (start < 0 || end <= start) {
-			throw CalScribeException("Model returned no JSON: ${snippet(content)}")
-		}
-		val o = JSONObject(content.substring(start, end + 1))
-		val title = o.optString("title").trim()
-		if (title.isEmpty()) throw CalScribeException("That doesn't look like a calendar event")
-		val date = try {
-			LocalDate.parse(o.getString("date"))
-		} catch (e: Exception) {
-			throw CalScribeException("Model returned a bad date: ${o.optString("date")}")
-		}
-		val time = parseTime(o, "time")
-		val endTime = parseTime(o, "endTime")
-		// The model sometimes emits the literal string "null" for absent fields
-		val location = o.optString("location").trim()
-			.ifEmpty { null }
-		?.takeIf { it.lowercase() != "null" }
-		return ParsedEvent(title, date, time, location, endTime)
-	}
-
-	private fun parseTime(o: JSONObject, key: String): LocalTime? {
-		val raw = o.optString(key).trim().takeIf { it.isNotBlank() && it.lowercase() != "null" } ?: return null
-		return try {
-			LocalTime.parse(raw)
-		} catch (e: Exception) {
-			throw CalScribeException("Model returned a bad $key: $raw")
-		}
 	}
 
 	private fun snippet(s: String) = s.take(200)
