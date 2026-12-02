@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+	android:width="108dp"
+	android:height="108dp"
+	android:viewportWidth="108"
+	android:viewportHeight="108">
+	<!-- Binding rings -->
+	<path
+		android:fillColor="#FFFFFF"
+		android:pathData="M40,28 a2,2 0 0 1 2,-2 h2 a2,2 0 0 1 2,2 v12 a2,2 0 0 1 -2,2 h-2 a2,2 0 0 1 -2,-2 z" />
+	<path
+		android:fillColor="#FFFFFF"
+		android:pathData="M62,28 a2,2 0 0 1 2,-2 h2 a2,2 0 0 1 2,2 v12 a2,2 0 0 1 -2,2 h-2 a2,2 0 0 1 -2,-2 z" />
+	<!-- Calendar body -->
+	<path
+		android:fillColor="#FFFFFF"
+		android:pathData="M31,37 a6,6 0 0 1 6,-6 h34 a6,6 0 0 1 6,6 v36 a6,6 0 0 1 -6,6 h-34 a6,6 0 0 1 -6,-6 z" />
+	<!-- Header band -->
+	<path
+		android:fillColor="#FFC94D"
+		android:pathData="M31,43 a6,6 0 0 1 6,-6 h34 a6,6 0 0 1 6,6 v8 h-46 z" />
+	<!-- Date dots -->
+	<path
+		android:fillColor="#1B1B3A"
+		android:pathData="M41,55 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+	<path
+		android:fillColor="#1B1B3A"
+		android:pathData="M54,55 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+	<path
+		android:fillColor="#1B1B3A"
+		android:pathData="M67,55 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+	<path
+		android:fillColor="#1B1B3A"
+		android:pathData="M41,66 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+	<path
+		android:fillColor="#1B1B3A"
+		android:pathData="M54,66 m-3,0 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0" />
+	<!-- Highlighted date -->
+	<path
+		android:fillColor="#FFC94D"
+		android:pathData="M67,66 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0" />
+</vector>

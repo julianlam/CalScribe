@@ -1,0 +1,21 @@
+# Gradle
+.gradle/
+build/
+app/build/
+
+# Local machine config (SDK path)
+local.properties
+
+# In-project toolchain (JDK, Android SDK, Gradle)
+# — kept inside the project so it survives container resets
+.tools/
+
+# Build outputs
+*.apk
+*.ap_
+*.aab
+
+# IDE
+.idea/
+*.iml
+.vscode/
