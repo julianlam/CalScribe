@@ -6,9 +6,8 @@ and CalScribe uses a small LLM (via OpenRouter) to parse it into a title, date,
 time, and optional location — then pushes the event to a Fastmail calendar over
 CalDAV.
 
-This is a single-user development app: credentials are stored in plaintext
-SharedPreferences, and a dev/debug signing key is used. It is not hardened for
-distribution.
+> [!CAUTION]
+> This is a single-user development app: credentials are stored in plaintext SharedPreferences, and a dev/debug signing key is used. It is not hardened for distribution.
 
 ## How it works
 
