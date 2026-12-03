@@ -1,3 +1,7 @@
+<p align="center">
+	<img src="docs/icon.png" width="128" alt="CalScribe icon">
+</p>
+
 # CalScribe
 
 A small personal Android app that turns free-form text into a calendar event.
