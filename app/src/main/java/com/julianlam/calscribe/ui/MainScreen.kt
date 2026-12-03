@@ -1,6 +1,7 @@
 package com.julianlam.calscribe.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -78,8 +80,16 @@ fun MainScreen(vm: MainViewModel, onSettings: () -> Unit) {
 				.verticalScroll(rememberScrollState()),
 			verticalArrangement = Arrangement.spacedBy(12.dp),
 		) {
-			// Push the controls toward the bottom so the thumb doesn't stretch.
-			Spacer(Modifier.weight(1f))
+			// Fill the space above the controls (which stay bottom-anchored
+			// so the thumb doesn't stretch) with the app icon.
+			Box(
+				modifier = Modifier
+					.weight(1f)
+					.fillMaxWidth(),
+				contentAlignment = Alignment.Center,
+			) {
+				CalendarMark(modifier = Modifier.size(180.dp))
+			}
 			when {
 				ui.loadingCalendars -> Row(verticalAlignment = Alignment.CenterVertically) {
 					CircularProgressIndicator(modifier = Modifier.width(20.dp).height(20.dp))
