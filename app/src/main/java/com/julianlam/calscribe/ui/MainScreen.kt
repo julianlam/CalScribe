@@ -48,7 +48,14 @@ import java.util.Locale
 @Composable
 fun MainScreen(vm: MainViewModel, onSettings: () -> Unit) {
 	val ui by vm.ui.collectAsState()
+	val settings by vm.store.settings.collectAsState()
 	val focusRequester = remember { FocusRequester() }
+
+	// Re-runs on app start and whenever the credentials change (e.g. after
+	// coming back from settings), so the picker always matches the account.
+	LaunchedEffect(settings.fastmailEmail, settings.fastmailPassword) {
+		vm.refreshCalendars()
+	}
 
 	Scaffold(
 		topBar = {
@@ -73,6 +80,27 @@ fun MainScreen(vm: MainViewModel, onSettings: () -> Unit) {
 		) {
 			// Push the controls toward the bottom so the thumb doesn't stretch.
 			Spacer(Modifier.weight(1f))
+			when {
+				ui.loadingCalendars -> Row(verticalAlignment = Alignment.CenterVertically) {
+					CircularProgressIndicator(modifier = Modifier.width(20.dp).height(20.dp))
+					Spacer(Modifier.width(8.dp))
+					Text("Loading calendars…")
+				}
+
+				ui.calError != null -> Text(
+					ui.calError!!,
+					color = MaterialTheme.colorScheme.error,
+					style = MaterialTheme.typography.bodySmall,
+				)
+
+				else -> ui.calendars?.takeIf { it.isNotEmpty() }?.let { list ->
+					CalendarPicker(
+						calendars = list.filter { it.writable },
+						selected = settings.calendarHref,
+						onSelect = vm::selectCalendar,
+					)
+				}
+			}
 			OutlinedTextField(
 				value = ui.eventText,
 				onValueChange = vm::setText,

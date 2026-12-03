@@ -23,6 +23,10 @@ data class UiState(
 	val pushing: Boolean = false,
 	val message: String? = null,
 	val error: String? = null,
+	/** Calendars loaded for the picker above the text input (null = not loaded yet). */
+	val calendars: List<CalDavCalendar>? = null,
+	val loadingCalendars: Boolean = false,
+	val calError: String? = null,
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -32,7 +36,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 	private val _ui = MutableStateFlow(UiState())
 	val ui: StateFlow<UiState> = _ui.asStateFlow()
 
+	/** Credentials the current [UiState.calendars] list was loaded with. */
+	private var calendarsLoadedFor: Pair<String, String>? = null
+
 	fun setText(text: String) = _ui.update { it.copy(eventText = text, error = null) }
+
+	/**
+	 * Loads the account's calendars for the main-screen picker, pre-selecting
+	 * the first writable calendar as the default when none is (still) selected.
+	 * No-op while the list for the current credentials is already loaded.
+	 */
+	fun refreshCalendars() {
+		val s = store.settings.value
+		if (s.fastmailEmail.isBlank() || s.fastmailPassword.isBlank()) {
+			calendarsLoadedFor = null
+			_ui.update { it.copy(calendars = emptyList(), loadingCalendars = false, calError = null) }
+			return
+		}
+		val creds = s.fastmailEmail to s.fastmailPassword
+		if (calendarsLoadedFor == creds && _ui.value.calendars != null) return
+		calendarsLoadedFor = creds
+		_ui.update { it.copy(loadingCalendars = true, calError = null) }
+		viewModelScope.launch {
+			runCatching { loadCalendars() }
+				.onSuccess { list ->
+					_ui.update { it.copy(loadingCalendars = false, calendars = list) }
+					// Pre-select the default calendar if the saved one is missing
+					// or no longer in the account's list.
+					val current = store.settings.value.calendarHref
+					if (list.none { it.href == current }) {
+						list.firstOrNull { it.writable }?.let { selectCalendar(it.href) }
+					}
+				}
+				.onFailure { e ->
+					calendarsLoadedFor = null
+					_ui.update {
+						it.copy(loadingCalendars = false, calError = e.message ?: "Failed to load calendars")
+					}
+				}
+		}
+	}
 
 	fun parse() {
 		val text = _ui.value.eventText.trim()
@@ -65,7 +108,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 			return
 		}
 		if (s.calendarHref.isBlank()) {
-			_ui.update { it.copy(error = "Pick a calendar in settings") }
+			_ui.update { it.copy(error = "Pick a calendar above, or in settings") }
 			return
 		}
 		_ui.update { it.copy(pushing = true, error = null, message = null) }

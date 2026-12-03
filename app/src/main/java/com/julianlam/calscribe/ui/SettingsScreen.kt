@@ -153,6 +153,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit) {
 				if (list.isEmpty()) {
 					Text("No calendars found", color = MaterialTheme.colorScheme.error)
 				} else {
+					Text("Default calendar", style = MaterialTheme.typography.titleSmall)
 					CalendarPicker(
 						calendars = list,
 						selected = settings.calendarHref,

@@ -13,6 +13,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -20,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import com.julianlam.calscribe.network.CalDavCalendar
@@ -59,16 +61,27 @@ fun CalendarPicker(
 	var expanded by remember { mutableStateOf(false) }
 	val current = calendars.firstOrNull { it.href == selected }
 	Column {
-		Box {
-			// readOnly keeps the field focusable and semantically a
-			// read-only display, without the greyed-out disabled styling.
+		Box(
+			modifier = Modifier
+				.fillMaxWidth()
+				// The tap must land on the Box, not the field: a readOnly
+				// text field is still focusable and its internal gesture
+				// detector swallows the tap, so a clickable on its modifier
+				// never fires. A disabled field doesn't consume pointer
+				// events; explicit colors keep it from looking greyed out.
+				.clickable { expanded = true },
+		) {
 			OutlinedTextField(
 				value = current?.displayName ?: "Choose a calendar",
 				onValueChange = {},
-				readOnly = true,
-				modifier = Modifier
-					.fillMaxWidth()
-					.clickable { expanded = true },
+				enabled = false,
+				modifier = Modifier.fillMaxWidth(),
+				colors = OutlinedTextFieldDefaults.colors(
+					disabledTextColor = MaterialTheme.colorScheme.onSurface,
+					disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+					disabledBorderColor = MaterialTheme.colorScheme.outline,
+					disabledContainerColor = Color.Transparent,
+				),
 			)
 			DropdownMenu(
 				expanded = expanded,
