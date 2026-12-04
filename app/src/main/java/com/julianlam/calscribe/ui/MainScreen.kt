@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.julianlam.calscribe.MainViewModel
 import java.time.format.DateTimeFormatter
@@ -53,10 +54,12 @@ fun MainScreen(vm: MainViewModel, onSettings: () -> Unit) {
 	val settings by vm.store.settings.collectAsState()
 	val focusRequester = remember { FocusRequester() }
 
-	// Re-runs on app start and whenever the credentials change (e.g. after
-	// coming back from settings), so the picker always matches the account.
-	LaunchedEffect(settings.fastmailEmail, settings.fastmailPassword) {
+	// Re-runs on app start and whenever the credentials or the selected
+	// calendar change (e.g. after coming back from settings), so the picker
+	// and the next-24h preview always match the account.
+	LaunchedEffect(settings.fastmailEmail, settings.fastmailPassword, settings.calendarHref) {
 		vm.refreshCalendars()
+		vm.refreshEvents()
 	}
 
 	Scaffold(
@@ -81,14 +84,49 @@ fun MainScreen(vm: MainViewModel, onSettings: () -> Unit) {
 			verticalArrangement = Arrangement.spacedBy(12.dp),
 		) {
 			// Fill the space above the controls (which stay bottom-anchored
-			// so the thumb doesn't stretch) with the app icon.
+			// so the thumb doesn't stretch) with the next-24h events, or the
+			// app icon when there are none.
 			Box(
 				modifier = Modifier
 					.weight(1f)
 					.fillMaxWidth(),
 				contentAlignment = Alignment.Center,
 			) {
-				CalendarMark(modifier = Modifier.size(180.dp))
+				val upcoming = ui.upcoming
+				if (upcoming.isNullOrEmpty()) {
+					CalendarMark(modifier = Modifier.size(180.dp))
+				} else {
+					Column(
+						modifier = Modifier.fillMaxWidth(),
+						verticalArrangement = Arrangement.spacedBy(6.dp),
+					) {
+						Text(
+							"Next 24 hours",
+							style = MaterialTheme.typography.labelLarge,
+							color = MaterialTheme.colorScheme.primary,
+						)
+						upcoming.forEach { ev ->
+							Row(
+								modifier = Modifier.fillMaxWidth(),
+								verticalAlignment = Alignment.CenterVertically,
+							) {
+								Text(
+									if (ev.allDay) "All day" else ev.start.format(EV_TIME_FMT),
+									style = MaterialTheme.typography.bodyMedium,
+									color = MaterialTheme.colorScheme.primary,
+									modifier = Modifier.width(96.dp),
+								)
+								Text(
+									ev.title,
+									style = MaterialTheme.typography.bodyMedium,
+									maxLines = 2,
+									overflow = TextOverflow.Ellipsis,
+									modifier = Modifier.weight(1f),
+								)
+							}
+						}
+					}
+				}
 			}
 			when {
 				ui.loadingCalendars -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -196,3 +234,4 @@ fun MainScreen(vm: MainViewModel, onSettings: () -> Unit) {
 // month names are literally "M01"-"M12".
 private val DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.ENGLISH)
 private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
+private val EV_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE h:mm a", Locale.ENGLISH)

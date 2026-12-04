@@ -1,21 +1,41 @@
 package com.julianlam.calscribe.data
 
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.UUID
 
 /**
- * Builds RFC 5545 ICS for a [ParsedEvent].
+ * An event parsed from a CalDAV ICS document.
+ * [start] is in the device's local time; [allDay] events start at midnight.
+ */
+data class IcsEvent(
+	val title: String,
+	val start: LocalDateTime,
+	val end: LocalDateTime?,
+	val allDay: Boolean,
+	val location: String?,
+)
+
+/**
+ * Builds RFC 5545 ICS for a [ParsedEvent], and parses the ICS documents
+ * CalDAV servers return.
  *
  * All-day events use DATE values with an exclusive DTEND (+1 day).
- * Timed events use floating local time (no TZID) with a 1-hour duration.
+ * Timed events are written as floating local time (no TZID) with a
+ * 1-hour duration.
  */
 object Ics {
 
 	private val DATE = DateTimeFormatter.ofPattern("yyyyMMdd")
 	private val TIME = DateTimeFormatter.ofPattern("HHmmss")
 	private val STAMP = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")
+	private val LOCAL_STAMP = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss")
+	private val UTC_STAMP = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC)
 
 	fun build(event: ParsedEvent): String {
 		val sb = StringBuilder()
@@ -45,6 +65,69 @@ object Ics {
 		sb.append("END:VCALENDAR\r\n")
 		return fold(sb.toString())
 	}
+
+	/**
+	 * Parses a VCALENDAR document into its VEVENTs.
+	 *
+	 * Handles the shapes CalDAV servers return: DATE values, floating local
+	 * datetimes, and UTC ("Z") datetimes. TZID'd datetimes are read as local
+	 * time - the app writes floating time, and this is display-only.
+	 */
+	fun parse(ics: String): List<IcsEvent> {
+		// Unfold (RFC 5545 §3.1): a line break followed by a space/tab continues a line.
+		val unfolded = ics.replace(Regex("\r?\n[ \t]"), "").replace("\r\n", "\n")
+		val events = mutableListOf<IcsEvent>()
+		var props: MutableMap<String, String>? = null
+		unfolded.lineSequence().forEach { line ->
+			val upper = line.uppercase(Locale.ROOT)
+			when {
+				upper.startsWith("BEGIN:VEVENT") -> props = mutableMapOf()
+
+				upper.startsWith("END:VEVENT") -> {
+						props?.let { p ->
+							// Keys are stored as "NAME;params" so VALUE=DATE survives.
+							fun valueFor(name: String): String? =
+								p.keys.firstOrNull { it.startsWith(name) }?.let { p[it] }
+							val startKey = p.keys.firstOrNull { it.startsWith("DTSTART") } ?: return@let
+							events += IcsEvent(
+								title = (valueFor("SUMMARY") ?: "").ifBlank { "Untitled event" },
+								start = parseStamp(startKey, p[startKey]!!),
+								end = p.keys.firstOrNull { it.startsWith("DTEND") }?.let { k -> parseStamp(k, p[k]!!) },
+								allDay = startKey.contains("VALUE=DATE"),
+								location = valueFor("LOCATION"),
+							)
+						}
+						props = null
+					}
+
+				props != null && line.contains(':') -> {
+					val idx = line.indexOf(':')
+					props[line.substring(0, idx).uppercase(Locale.ROOT)] = unescape(line.substring(idx + 1).trim())
+				}
+			}
+		}
+		return events
+	}
+
+	/** Reads a DTSTART/DTEND value given its (parameterised) property name. */
+	private fun parseStamp(params: String, value: String): LocalDateTime {
+		val upper = params.uppercase(Locale.ROOT)
+		return when {
+			upper.contains("VALUE=DATE") -> LocalDate.parse(value, DATE).atStartOfDay()
+			value.endsWith("Z") ->
+				ZonedDateTime.parse(value, UTC_STAMP).withZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime()
+			value.length >= 15 && value[8] == 'T' -> LocalDateTime.parse(value, LOCAL_STAMP)
+			else -> LocalDateTime.now()
+		}
+	}
+
+	/** RFC 5545 §3.3.11 text unescaping (newlines collapse to spaces for display). */
+	private fun unescape(s: String) = s
+		.replace("\\n", " ")
+		.replace("\\N", " ")
+		.replace("\\,", ",")
+		.replace("\\;", ";")
+		.replace("\\\\", "\\")
 
 	private fun escape(s: String) = s
 		.replace("\\", "\\\\")

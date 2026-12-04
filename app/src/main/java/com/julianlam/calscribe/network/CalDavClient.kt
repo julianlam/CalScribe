@@ -1,5 +1,8 @@
 package com.julianlam.calscribe.network
 
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Base64
 import java.util.Locale
 import java.util.UUID
@@ -32,6 +35,8 @@ class CalDavClient(
 	companion object {
 		const val BASE = "https://caldav.fastmail.com"
 		val REASON = Pattern.compile("<\\w+:human-readable[^>]*>(.*?)</\\w+:human-readable>", Pattern.DOTALL)
+		val CALENDAR_DATA = Pattern.compile("<\\w+:calendar-data[^>]*>(.*?)</\\w+:calendar-data>", Pattern.DOTALL)
+		val STAMP = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")
 	}
 
 	private val auth = "Basic " +
@@ -62,6 +67,38 @@ class CalDavClient(
 		)
 		PropfindParser.parse(xml, principalUrl())
 			.sortedBy { it.displayName.lowercase(Locale.ROOT) }
+	}
+
+	/**
+	 * Fetches the ICS of the events in [calendarHref] that overlap
+	 * [start]..[end] (CalDAV REPORT with a time-range filter).
+	 */
+	suspend fun queryEvents(calendarHref: String, start: ZonedDateTime, end: ZonedDateTime): String = io {
+		val body = """<?xml version="1.0" encoding="utf-8"?>
+<C:calendar-query xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">
+  <D:prop>
+    <C:calendar-data/>
+  </D:prop>
+  <C:filter>
+    <C:comp-filter name="VCALENDAR">
+      <C:comp-filter name="VEVENT">
+        <C:time-range start="${start.withZoneSameInstant(ZoneOffset.UTC).format(STAMP)}" end="${end.withZoneSameInstant(ZoneOffset.UTC).format(STAMP)}"/>
+      </C:comp-filter>
+    </C:comp-filter>
+  </C:filter>
+</C:calendar-query>
+		"""
+		val xml = http(
+			"REPORT", PropfindParser.resolve(calendarHref, principalUrl()),
+			body.toRequestBody(xmlMedia),
+			extraHeaders = mapOf("Depth" to "1", "Content-Type" to "application/xml"),
+			expect = intArrayOf(207),
+		)
+		CALENDAR_DATA.matcher(xml).run {
+			val parts = mutableListOf<String>()
+			while (find()) parts += unescape(group(1))
+			parts.joinToString("\r\n")
+		}
 	}
 
 	/** Creates an event in the given calendar. Returns the new resource URL. */

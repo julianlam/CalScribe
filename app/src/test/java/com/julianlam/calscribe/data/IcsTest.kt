@@ -1,8 +1,12 @@
 package com.julianlam.calscribe.data
 
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.Instant
+import java.time.ZoneId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -100,5 +104,76 @@ class IcsTest {
 	fun locationIsIncludedWhenPresent() {
 		val ics = Ics.build(ParsedEvent("E", LocalDate.of(2026, 7, 15), null, "Café; 12 Main"))
 		assertTrue(ics.contains("LOCATION:Café\\; 12 Main"))
+	}
+
+	@Test
+	fun parseRoundTripsBuiltEvents() {
+		val events = Ics.parse(Ics.build(event(title = "Dentist, 12 Main", time = LocalTime.of(14, 30))))
+		assertEquals(1, events.size)
+		val ev = events.single()
+		assertEquals("Dentist, 12 Main", ev.title)
+		assertEquals(LocalDate.of(2026, 7, 15).atTime(14, 30), ev.start)
+		assertFalse(ev.allDay)
+	}
+
+	@Test
+	fun parseAllDayEventStartsAtMidnight() {
+		val events = Ics.parse(Ics.build(event()))
+		val ev = events.single()
+		assertTrue(ev.allDay)
+		assertEquals(LocalDate.of(2026, 7, 15).atStartOfDay(), ev.start)
+	}
+
+	@Test
+	fun parseReadsUtcAndFloatingDatetimes() {
+		val ics = """BEGIN:VCALENDAR
+BEGIN:VEVENT
+SUMMARY:Utc event
+DTSTART:20260715T140000Z
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:Float event
+DTSTART:20260715T140000
+END:VEVENT
+END:VCALENDAR
+"""
+		val events = Ics.parse(ics)
+		assertEquals(2, events.size)
+		val byTitle = events.associateBy { it.title }
+		// Floating time is read as local, verbatim.
+		assertEquals(LocalDateTime.of(2026, 7, 15, 14, 0), byTitle["Float event"]!!.start)
+		// UTC time is converted to the device's zone.
+		val expectedUtc = Instant.parse("2026-07-15T14:00:00Z")
+			.atZone(ZoneId.systemDefault()).toLocalDateTime()
+		assertEquals(expectedUtc, byTitle["Utc event"]!!.start)
+	}
+
+	@Test
+	fun parseUnescapesAndUnfolds() {
+		val ics = """BEGIN:VCALENDAR
+BEGIN:VEVENT
+SUMMARY:line1\nli
+ ne2; with, commas
+DTSTART:20260715T140000
+END:VEVENT
+END:VCALENDAR
+"""
+		val ev = Ics.parse(ics).single()
+		assertEquals("line1 line2; with, commas", ev.title)
+	}
+
+	@Test
+	fun parseIgnoresEventsWithoutDtstart() {
+		val ics = """BEGIN:VCALENDAR
+BEGIN:VEVENT
+SUMMARY:No start
+END:VEVENT
+BEGIN:VEVENT
+SUMMARY:Real
+DTSTART:20260715T140000
+END:VEVENT
+END:VCALENDAR
+"""
+		assertEquals(listOf("Real"), Ics.parse(ics).map { it.title })
 	}
 }

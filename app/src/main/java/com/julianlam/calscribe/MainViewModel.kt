@@ -9,12 +9,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import com.julianlam.calscribe.data.Ics
+import com.julianlam.calscribe.data.IcsEvent
 import com.julianlam.calscribe.data.ParsedEvent
 import com.julianlam.calscribe.data.SettingsStore
 import com.julianlam.calscribe.network.CalDavCalendar
 import com.julianlam.calscribe.network.CalDavClient
 import com.julianlam.calscribe.network.CalDavException
 import com.julianlam.calscribe.network.OpenRouterClient
+import java.time.ZonedDateTime
 
 data class UiState(
 	val eventText: String = "",
@@ -27,6 +30,8 @@ data class UiState(
 	val calendars: List<CalDavCalendar>? = null,
 	val loadingCalendars: Boolean = false,
 	val calError: String? = null,
+	/** Events of the selected calendar in the next 24h (null = not loaded yet). */
+	val upcoming: List<IcsEvent>? = null,
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -77,6 +82,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 		}
 	}
 
+	/**
+	 * Loads the selected calendar's events in the next 24 hours for the
+	 * main-screen preview. Falls back to an empty list (icon shows through)
+	 * when nothing is configured or the fetch fails.
+	 */
+	fun refreshEvents() {
+		val s = store.settings.value
+		if (s.fastmailEmail.isBlank() || s.fastmailPassword.isBlank() || s.calendarHref.isBlank()) {
+			_ui.update { it.copy(upcoming = emptyList()) }
+			return
+		}
+		val href = s.calendarHref
+		val now = ZonedDateTime.now()
+		viewModelScope.launch {
+			runCatching {
+				CalDavClient(s.fastmailEmail, s.fastmailPassword)
+					.queryEvents(href, now, now.plusHours(24))
+					.let { Ics.parse(it) }
+					.sortedBy { it.start }
+			}.onSuccess { events -> _ui.update { it.copy(upcoming = events) } }
+			.onFailure { _ui.update { it.copy(upcoming = emptyList()) } }
+		}
+	}
+
 	fun parse() {
 		val text = _ui.value.eventText.trim()
 		if (text.isEmpty()) return
@@ -123,6 +152,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 						message = "Added “${event.title}” to your calendar",
 					)
 				}
+				refreshEvents()
 			} catch (e: CancellationException) {
 				throw e
 			} catch (e: Exception) {
