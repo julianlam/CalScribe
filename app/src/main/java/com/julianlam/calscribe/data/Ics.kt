@@ -153,10 +153,15 @@ object Ics {
 			var octets = 0
 			var j = 0
 			while (j < rest.length) {
-				val size = rest[j].toString().toByteArray().size
+				// Advance whole code points: a lone UTF-16 surrogate would
+				// measure as one byte (its replacement char) instead of the
+				// 3-4 octets the character actually costs, splitting emoji
+				// across fold boundaries and corrupting them.
+				val cp = rest.codePointAt(j)
+				val size = utf8Size(cp)
 				if (octets + size > limit) break
 				octets += size
-				j++
+				j += Character.charCount(cp)
 			}
 			if (j == 0) j = 1
 			out.append(if (first) "" else " ").append(rest, 0, j).append("\r\n")
@@ -164,5 +169,13 @@ object Ics {
 			first = false
 		}
 		return out.toString()
+	}
+
+	/** UTF-8 octet length of a single Unicode code point. */
+	private fun utf8Size(cp: Int): Int = when {
+		cp < 0x80 -> 1
+		cp < 0x800 -> 2
+		cp < 0x10000 -> 3
+		else -> 4
 	}
 }

@@ -101,6 +101,20 @@ class IcsTest {
 	}
 
 	@Test
+	fun foldBoundaryMidEmojiIsNotSplit() {
+		// 74 ASCII octets + an emoji: an emoji straddles the 75-octet limit
+		// when surrogate halves are measured as single (replacement) chars.
+		val title = "x".repeat(74) + "🎉" + "y".repeat(100)
+		val ics = Ics.build(event(title = title))
+		val lines = ics.split("\r\n")
+		for (line in lines) {
+			assertTrue("line exceeds 75 octets: $line", line.toByteArray().size <= 75)
+		}
+		val unfolded = ics.replace("\r\n ", "")
+		assertTrue(unfolded.contains("SUMMARY:$title"))
+	}
+
+	@Test
 	fun locationIsIncludedWhenPresent() {
 		val ics = Ics.build(ParsedEvent("E", LocalDate.of(2026, 7, 15), null, "Café; 12 Main"))
 		assertTrue(ics.contains("LOCATION:Café\\; 12 Main"))
