@@ -35,7 +35,6 @@ class CalDavClient(
 	companion object {
 		const val BASE = "https://caldav.fastmail.com"
 		val REASON = Pattern.compile("<\\w+:human-readable[^>]*>(.*?)</\\w+:human-readable>", Pattern.DOTALL)
-		val CALENDAR_DATA = Pattern.compile("<\\w+:calendar-data[^>]*>(.*?)</\\w+:calendar-data>", Pattern.DOTALL)
 		val STAMP = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'")
 	}
 
@@ -70,10 +69,11 @@ class CalDavClient(
 	}
 
 	/**
-	 * Fetches the ICS of the events in [calendarHref] that overlap
-	 * [start]..[end] (CalDAV REPORT with a time-range filter).
+	 * Fetches the ICS documents of the events in [calendarHref] that overlap
+	 * [start]..[end] (CalDAV REPORT with a time-range filter). One document
+	 * per calendar resource returned by the server.
 	 */
-	suspend fun queryEvents(calendarHref: String, start: ZonedDateTime, end: ZonedDateTime): String = io {
+	suspend fun queryEvents(calendarHref: String, start: ZonedDateTime, end: ZonedDateTime): List<String> = io {
 		val body = """<?xml version="1.0" encoding="utf-8"?>
 <C:calendar-query xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">
   <D:prop>
@@ -94,11 +94,9 @@ class CalDavClient(
 			extraHeaders = mapOf("Depth" to "1", "Content-Type" to "application/xml"),
 			expect = intArrayOf(207),
 		)
-		CALENDAR_DATA.matcher(xml).run {
-			val parts = mutableListOf<String>()
-			while (find()) parts += unescape(group(1))
-			parts.joinToString("\r\n")
-		}
+		// The pull parser decodes entities and CDATA, so each ICS document
+		// comes back verbatim (a regex would leak "&amp;" into titles).
+		PropfindParser.parseCalendarData(xml)
 	}
 
 	/** Creates an event in the given calendar. Returns the new resource URL. */

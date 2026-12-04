@@ -98,6 +98,47 @@ object PropfindParser {
 	}
 
 	/**
+	 * Extracts the `<calendar-data>` bodies from a CalDAV REPORT
+	 * (calendar-query) response, one ICS document per response resource.
+	 *
+	 * Like [parse], element names are matched without their namespace
+	 * prefix. Unlike a regex over the raw XML, the pull parser decodes
+	 * character entities and CDATA wrappers, so ICS payloads come back
+	 * verbatim (e.g. an escaped "Tom &amp; Jerry" title decodes to
+	 * "Tom & Jerry").
+	 */
+	fun parseCalendarData(xml: String): List<String> {
+		val parser = XmlPullParserFactory.newInstance().newPullParser()
+		parser.setInput(StringReader(xml))
+
+		val results = mutableListOf<String>()
+		var inCalendarData = false
+		val text = StringBuilder()
+
+		var event = parser.eventType
+		while (event != XmlPullParser.END_DOCUMENT) {
+			val name = if (event == XmlPullParser.START_TAG || event == XmlPullParser.END_TAG) {
+				parser.name.substringAfter(':')
+			} else ""
+			when (event) {
+				XmlPullParser.START_TAG -> if (name == "calendar-data") {
+					inCalendarData = true
+					text.setLength(0)
+				}
+
+				XmlPullParser.TEXT -> if (inCalendarData) text.append(parser.text)
+
+				XmlPullParser.END_TAG -> if (name == "calendar-data") {
+					inCalendarData = false
+					results += text.toString()
+				}
+			}
+			event = parser.next()
+		}
+		return results
+	}
+
+	/**
 	 * Resolves a DAV:href per RFC 5323 §10.2: relative hrefs are resolved
 	 * against the *request URI* (the principal), not the site root. Cyrus
 	 * returns bare names like "Personal" - gluing those to the host yields

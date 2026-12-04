@@ -174,6 +174,73 @@ class PropfindParserTest {
 	}
 
 	@Test
+	fun extractsEachCalendarDataBody() {
+		val xml = """<?xml version="1.0" encoding="utf-8"?>
+<D:multistatus xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">
+  <D:response>
+    <D:href>Personal/event-1.ics</D:href>
+    <D:propstat>
+      <D:prop>
+        <C:calendar-data><![CDATA[BEGIN:VCALENDAR
+BEGIN:VEVENT
+SUMMARY:First
+DTSTART:20260715T140000
+END:VEVENT
+END:VCALENDAR]]></C:calendar-data>
+      </D:prop>
+      <D:status>HTTP/1.1 200 OK</D:status>
+    </D:propstat>
+  </D:response>
+  <D:response>
+    <D:href>Personal/event-2.ics</D:href>
+    <D:propstat>
+      <D:prop>
+        <C:calendar-data><![CDATA[BEGIN:VCALENDAR
+BEGIN:VEVENT
+SUMMARY:Second
+DTSTART:20260715T160000
+END:VEVENT
+END:VCALENDAR]]></C:calendar-data>
+      </D:prop>
+      <D:status>HTTP/1.1 200 OK</D:status>
+    </D:propstat>
+  </D:response>
+</D:multistatus>
+		"""
+		val docs = PropfindParser.parseCalendarData(xml)
+		assertEquals(2, docs.size)
+		assertTrue(docs[0].contains("SUMMARY:First"))
+		assertTrue(docs[1].contains("SUMMARY:Second"))
+	}
+
+	@Test
+	fun calendarDataDecodesXmlEscapes() {
+		// A server may return the ICS as escaped text instead of CDATA;
+		// entities must be decoded so titles like "Tom & Jerry" survive.
+		val ics = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:Tom &amp; Jerry &lt;live&gt;\nEND:VEVENT\nEND:VCALENDAR"
+		val xml = """<D:multistatus xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav">
+			<D:response>
+				<D:href>Personal/event-1.ics</D:href>
+				<D:propstat><D:prop><C:calendar-data>$ics</C:calendar-data></D:prop></D:propstat>
+			</D:response>
+		</D:multistatus>"""
+		val docs = PropfindParser.parseCalendarData(xml)
+		assertEquals(1, docs.size)
+		assertTrue(docs[0].contains("SUMMARY:Tom & Jerry <live>"))
+	}
+
+	@Test
+	fun calendarDataIgnoresOtherNamespacePrefixes() {
+		val xml = """<m:multistatus xmlns:m="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
+			<m:response>
+				<m:href>Team</m:href>
+				<m:propstat><m:prop><c:calendar-data>BEGIN:VCALENDAR\nEND:VCALENDAR</c:calendar-data></m:prop></m:propstat>
+			</m:response>
+		</m:multistatus>"""
+		assertEquals(1, PropfindParser.parseCalendarData(xml).size)
+	}
+
+	@Test
 	fun resolveHandlesRelativeAndAbsoluteHrefs() {
 		assertEquals(principal + "Personal", PropfindParser.resolve("Personal", principal))
 		assertEquals("https://other.example/cal/", PropfindParser.resolve("https://other.example/cal/", principal))

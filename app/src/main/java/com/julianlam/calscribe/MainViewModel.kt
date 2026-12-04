@@ -99,7 +99,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 			runCatching {
 				CalDavClient(s.fastmailEmail, s.fastmailPassword)
 					.queryEvents(href, now, now.plusHours(24))
-					.let { Ics.parse(it) }
+					.flatMap { Ics.parse(it) }
 					.sortedBy { it.start }
 			}.onSuccess { events -> _ui.update { it.copy(upcoming = events) } }
 			.onFailure { _ui.update { it.copy(upcoming = emptyList()) } }
